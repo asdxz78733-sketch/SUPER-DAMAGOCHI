@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>슈퍼 다마고치</title>
+    <style>
+        :root { --bg-color: #fce4ec; --case-color: #ff80ab; --screen-color: #c5e1a5; }
+        body { background-color: var(--bg-color); display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; font-family: 'Nanum Gothic', sans-serif; margin: 0; }
+        
+        /* 본체 디자인 */
+        #game-container { background: var(--case-color); width: 320px; padding: 30px; border-radius: 60px; border: 10px solid #f06292; box-shadow: 0 10px 0 #d81b60; text-align: center; position: relative; }
+        
+        /* 화면창 */
+        #screen { background: var(--screen-color); height: 200px; border-radius: 15px; border: 5px solid #555; position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; transition: filter 0.5s; }
+        #screen.sleeping { filter: brightness(0.3); } /* 잠잘 때 어두워짐 */
+        
+        /* 캐릭터 및 오브젝트 */
+        #pet { font-size: 60px; z-index: 2; transition: transform 0.3s; }
+        #poop-area { position: absolute; bottom: 20px; right: 20px; font-size: 30px; }
+        #status-icon { position: absolute; top: 10px; right: 10px; font-size: 25px; }
+        .bounce { animation: bounce 1s infinite; }
+        @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-15px); } }
+
+        /* 스태츠 */
+        .stats { margin-top: 20px; font-size: 13px; color: white; text-shadow: 1px 1px 2px #000; }
+        .stat-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+        .bar-bg { background: rgba(255,255,255,0.3); width: 180px; height: 12px; border-radius: 6px; overflow: hidden; border: 1px solid #fff; }
+        .bar-fill { height: 100%; width: 100%; transition: width 0.5s, background-color 0.5s; }
+
+        /* 컨트롤 버튼 */
+        .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 20px; }
+        button { background: #fff; border: 3px solid #555; border-radius: 20px; padding: 10px 5px; cursor: pointer; font-weight: bold; font-size: 11px; transition: 0.1s; }
+        button:hover { background: #eee; }
+        button:active { transform: scale(0.95); }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .log { margin-top: 15px; font-size: 12px; color: #880e4f; height: 15px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="screen">
+        <div id="status-icon"></div>
+        <div id="pet" class="bounce">🥚</div>
+        <div id="poop-area"></div>
+    </div>
+
+    <div class="log" id="message">나만의 펫을 키워보세요!</div>
+
+    <div class="stats">
+        <div class="stat-row">밥 🍖 <div class="bar-bg"><div id="hunger-bar" class="bar-fill" style="background: #ff5252;"></div></div></div>
+        <div class="stat-row">기분 😊 <div class="bar-bg"><div id="happy-bar" class="bar-fill" style="background: #ffeb3b;"></div></div></div>
+        <div class="stat-row">에너지 ⚡ <div class="bar-bg"><div id="energy-bar" class="bar-fill" style="background: #4caf50;"></div></div></div>
+    </div>
+
+    <div class="controls">
+        <button onclick="feed()">밥주기</button>
+        <button onclick="play()">놀아주기</button>
+        <button onclick="toggleSleep()" id="sleep-btn">잠자기</button>
+        <button onclick="cleanPoop()">똥치우기</button>
+        <button onclick="cure()">치료하기</button>
+        <button onclick="resetGame()" style="background: #ffcdd2;">리셋</button>
+    </div>
+</div>
+
+<script>
+    // 상태 변수
+    let data = {
+        hunger: 100,
+        happy: 100,
+        energy: 100,
+        age: 0,
+        isDead: false,
+        isSleeping: false,
+        isSick: false,
+        hasPoop: false,
+        stage: 'egg' // egg -> baby -> adult
+    };
+
+    const petEmoji = { egg: '🥚', baby: '🐥', adult: '🦖', sick: '🤒', dead: '👻', sleep: '💤' };
+
+    // 로컬 스토리지 데이터 불러오기
+    function loadData() {
+        const saved = localStorage.getItem('tamagotchi_data');
+        if (saved) {
+            data = JSON.parse(saved);
+            updateUI();
+        }
+    }
+
+    // 데이터 저장하기
+    function saveData() {
+        localStorage.setItem('tamagotchi_data', JSON.stringify(data));
+    }
+
+    function updateUI() {
+        document.getElementById('hunger-bar').style.width = data.hunger + '%';
+        document.getElementById('happy-bar').style.width = data.happy + '%';
+        document.getElementById('energy-bar').style.width = data.energy + '%';
+        
+        const pet = document.getElementById('pet');
+        const screen = document.getElementById('screen');
+        const statusIcon = document.getElementById('status-icon');
+        const poopArea = document.getElementById('poop-area');
+
+        // 1. 상태 아이콘 및 화면 처리
+        screen.className = data.isSleeping ? 'sleeping' : '';
+        poopArea.innerText = data.hasPoop ? '💩' : '';
+        statusIcon.innerText = data.isSick ? '💊' : '';
+
+        // 2. 캐릭터 모습 결정
+        if (data.isDead) {
+            pet.innerText = petEmoji.dead;
+            pet.classList.remove('bounce');
+        } else if (data.isSleeping) {
+            pet.innerText = petEmoji.sleep;
+        } else if (data.isSick) {
+            pet.innerText = petEmoji.sick;
+        } else {
+            pet.innerText = petEmoji[data.stage];
+            pet.classList.add('bounce');
+        }
+        
+        // 3. 진화 로직
+        if (!data.isDead && data.age > 30 && data.stage === 'egg') {
+            data.stage = 'baby';
+            log("알에서 병아리가 나왔어요!");
+        } else if (!data.isDead && data.age > 100 && data.stage === 'baby') {
+            data.stage = 'adult';
+            log("와! 큰 공룡으로 자랐어요!");
+        }
+    }
+
+    function log(msg) {
+        document.getElementById('message').innerText = msg;
+    }
+
+    // 메인 루프 (5초마다 상태 변화)
+    const gameLoop = setInterval(() => {
+        if (data.isDead) return;
+
+        if (data.isSleeping) {
+            data.energy = Math.min(100, data.energy + 10);
+            data.hunger -= 2;
+        } else {
+            data.hunger -= 4;
+            data.happy -= 3;
+            data.energy -= 2;
+            
+            // 랜덤 이벤트 1: 똥 싸기 (15% 확률)
+            if (!data.hasPoop && Math.random() < 0.15) {
+                data.hasPoop = true;
+                log("앗! 응가를 했어요.");
+            }
+
+            // 랜덤 이벤트 2: 병 걸리기 (똥 안 치우거나 배고프면 확률 증가)
+            let sickChance = 0.05;
+            if (data.hasPoop) sickChance += 0.1;
+            if (data.hunger < 30) sickChance += 0.1;
+            if (!data.isSick && Math.random() < sickChance) {
+                data.isSick = true;
+                log("아파요... 치료해 주세요.");
+            }
+        }
+
+        // 병에 걸리면 체력이 무섭게 깎임
+        if (data.isSick) data.hunger -= 5;
+
+        data.age += 1;
+
+        // 사망 조건
+        if (data.hunger <= 0 || data.energy <= 0 || data.happy <= 0) {
+            data.isDead = true;
+            log("무지개 다리를 건넜어요...");
+            clearInterval(gameLoop);
+        }
+
+        updateUI();
+        saveData();
+    }, 5000);
+
+    // 액션 함수들
+    function feed() {
+        if (data.isDead || data.isSleeping) return;
+        data.hunger = Math.min(100, data.hunger + 25);
+        log("냠냠! 맛있는 식사 시간.");
+        updateUI();
+    }
+
+    function play() {
+        if (data.isDead || data.isSleeping || data.isSick) {
+            log("지금은 놀 수 없어요.");
+            return;
+        }
+        data.happy = Math.min(100, data.happy + 20);
+        data.energy -= 10;
+        log("신나게 놀았어요! 에너지는 조금 줄었네요.");
+        updateUI();
+    }
+
+    function toggleSleep() {
+        if (data.isDead) return;
+        data.isSleeping = !data.isSleeping;
+        document.getElementById('sleep-btn').innerText = data.isSleeping ? "깨우기" : "잠자기";
+        log(data.isSleeping ? "쿨쿨... 잠을 잡니다." : "잘 잤다! 기운이 나요.");
+        updateUI();
+    }
+
+    function cleanPoop() {
+        if (data.isDead || !data.hasPoop) return;
+        data.hasPoop = false;
+        data.happy = Math.min(100, data.happy + 10);
+        log("휴, 깨끗해졌어요!");
+        updateUI();
+    }
+
+    function cure() {
+        if (data.isDead || !data.isSick) return;
+        data.isSick = false;
+        log("약 먹고 다 나았어요!");
+        updateUI();
+    }
+
+    function resetGame() {
+        if (confirm("정말 처음부터 다시 키우시겠습니까?")) {
+            localStorage.removeItem('tamagotchi_data');
+            location.reload();
+        }
+    }
+
+    // 초기화
+    loadData();
+</script>
+
+</body>
+</html>
